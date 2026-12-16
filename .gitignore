@@ -28,7 +28,8 @@ docs/sources/fiche_page_*.png
 Thumbs.db
 
 # Working documents, course material and agent instructions stay local
-/docs/
+/docs/*
+!/docs/ARCHITECTURE_ET_PERFORMANCE.md
 **/AGENTS.md
 **/CLAUDE.md
 /frontend/README.md

@@ -35,12 +35,12 @@ export function LoginForm() {
 
   return (
     <main className="login-screen">
-      <div className="login-top"><Brand light /></div>
       <section className="login-card" aria-labelledby="login-title">
-        <div className="login-card-brand"><Brand /></div>
-        <p className="eyebrow">VOTRE ESPACE ÉDITORIAL</p>
-        <h1 id="login-title">L’actualité commence<br />par une connexion.</h1>
-        <p className="login-description">Connectez-vous pour retrouver votre espace de revue de presse.</p>
+        <h1 className="sr-only" id="login-title">Connexion</h1>
+        <div className="login-intro">
+          <Brand />
+          <p>Connectez-vous pour accéder à votre assistant d’actualités IA</p>
+        </div>
         {loading || user ? (
           <div className="session-loading" role="status">
             <span className="spinner" aria-hidden="true" /> Vérification de votre session…
@@ -56,7 +56,7 @@ export function LoginForm() {
             )}
             <div className="field">
               <label htmlFor="email">Adresse e-mail</label>
-              <input id="email" name="email" type="email" placeholder="vous@exemple.fr"
+              <input id="email" name="email" type="email" placeholder="votre.email@exemple.com"
                 autoComplete="username" autoCapitalize="none" spellCheck={false}
                 maxLength={254} required disabled={pending}
                 aria-describedby={error ? "login-error" : undefined} />
@@ -78,13 +78,11 @@ export function LoginForm() {
             </div>
             {error && <p className="form-error" id="login-error" role="alert">{error}</p>}
             <button className="primary-button" type="submit" disabled={pending}>
-              {pending ? <><span className="spinner" aria-hidden="true" /> Connexion en cours…</> : <>Se connecter <span aria-hidden="true">↗</span></>}
+              {pending ? <><span className="spinner" aria-hidden="true" /> Connexion en cours…</> : "Se connecter"}
             </button>
           </form>
         )}
-        <p className="login-footnote">Un regard plus clair sur l’actualité.</p>
       </section>
-      <p className="login-copyright">NewsFoundry · Votre assistant de revue de presse</p>
     </main>
   );
 }

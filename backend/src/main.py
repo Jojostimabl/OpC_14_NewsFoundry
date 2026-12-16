@@ -9,8 +9,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session
 
 from src.auth import router as auth_router
+from src.chats import router as chats_router
 from src.config import get_settings
 from src.database import get_engine, init_db
+from src.review_routes import router as reviews_router
 
 
 @asynccontextmanager
@@ -22,6 +24,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="NewsFoundry API", version="0.2.0", lifespan=lifespan)
 app.include_router(auth_router)
+app.include_router(chats_router)
+app.include_router(reviews_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().allowed_origins,

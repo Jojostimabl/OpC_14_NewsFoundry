@@ -2,7 +2,7 @@
 
 Application de revue de presse assistée par IA, réalisée à partir du [starter officiel OpenClassrooms](https://github.com/OpenClassrooms-Student-Center/P14DevIA).
 
-**État actuel :** le socle local et la plateforme Vercel/Railway fonctionnent. La connexion e-mail/mot de passe, la session JWT, l’accueil authentifié et la déconnexion sont disponibles. Les discussions, les recherches d’actualités et la génération de revues viendront aux étapes suivantes.
+L’application permet de se connecter, d’explorer l’actualité dans un chat et de générer une revue avec des sources datées et cliquables. Le parcours complet fonctionne en local. Au dernier contrôle, la version publique servait l’authentification.
 
 ## Stack
 
@@ -11,7 +11,8 @@ Application de revue de presse assistée par IA, réalisée à partir du [starte
 | Frontend | Next.js 16.4.4, React 19.3, TypeScript, Tailwind CSS |
 | Backend | Python 3.13.5, FastAPI, SQLModel |
 | Données | PostgreSQL 17 |
-| Intégration IA préparée | PydanticAI, client compatible OpenAI |
+| Intelligence artificielle | PydanticAI et OpenRouter, agents de chat et de revue |
+| Actualités | WorldNewsAPI |
 | Gestion des dépendances | npm et uv, fichiers de verrouillage inclus |
 
 ## Prérequis
@@ -43,7 +44,7 @@ Pop-Location
 
 Les commandes créent `backend/.env` et `frontend/.env.local` à partir des exemples. Ces fichiers sont ignorés par Git. Le secret JWT est généré localement et n’est pas affiché.
 
-Les clés fournisseur et le modèle LLM restent vides : ils ne sont pas nécessaires au fonctionnement du socle actuel. Leur configuration interviendra avec les fonctionnalités IA.
+Pour utiliser le chat et les revues en mode API, configurez le modèle LLM, OpenRouter et WorldNewsAPI dans l’environnement backend. Le mode de démonstration du chat fonctionne sans ces clés.
 
 ## Démarrer et arrêter
 
@@ -110,10 +111,11 @@ Le service écoute sur le même port **55414** : choisir le mode npm ou Docker e
 | | `CORS_ORIGINS` | Origines du frontend autorisées, séparées par des virgules |
 | | `JWT_SECRET` | Clé privée de signature JWT, au moins 32 caractères |
 | | `JWT_ACCESS_TOKEN_MINUTES` | Durée de session en minutes, 30 par défaut |
-| | `LLM_MODEL` | Modèle à configurer avec les fonctionnalités IA |
-| | `OPENROUTER_API_KEY` | Clé fournisseur facultative à ce stade |
-| | `WORLD_NEWS_API_KEY` | Clé d’actualités à renseigner ultérieurement |
+| | `LLM_MODEL` | Identifiant du modèle OpenRouter utilisé pour le chat et les revues |
+| | `OPENROUTER_API_KEY` | Clé OpenRouter pour les fonctionnalités IA |
+| | `WORLD_NEWS_API_KEY` | Clé WorldNewsAPI pour la collecte et la recherche d’articles |
 | `frontend/.env.local` | `NEXT_PUBLIC_API_URL` | URL publique du backend, sans secret |
+| | `NEXT_PUBLIC_CHAT_MODE` | `api` pour le parcours réel, `demo` pour les discussions simulées |
 
 Les exemples sont publiés ; les valeurs privées, bases de données, caches et dépendances installées restent locales.
 
@@ -128,7 +130,7 @@ Ouvrir l’application puis se connecter avec **`test@test.com` / `test`**. Aucu
 
 Conformément à la consigne pédagogique, seul le JWT est conservé dans le local storage, sous `newsfoundry.access_token` ; aucun mot de passe n’y est enregistré. Le navigateur surveille son expiration et l’API valide sa signature HS256, son émetteur, son destinataire, son expiration et l’existence de l’utilisateur. Le décodage côté navigateur sert uniquement à l’expérience utilisateur. La déconnexion supprime la copie locale : le token reste techniquement valide jusqu’à son expiration, sans mécanisme de révocation à cette étape. Le local storage reste accessible au JavaScript de la page ; une application hors de ce cadre pourrait préférer une session en cookie HttpOnly.
 
-La dépendance backend `CurrentUser` doit être utilisée pour chaque future route métier privée. Le filtrage des discussions par propriétaire sera ajouté avec les discussions, à l’étape suivante.
+Les routes privées utilisent `CurrentUser` et filtrent les chats et les revues sur l’utilisateur authentifié.
 
 ## Structure
 
@@ -139,7 +141,9 @@ backend/
   uv.lock               Versions Python verrouillées
   Dockerfile            Image du backend
 frontend/
-  src/app/              Page Next.js et route de disponibilité
+  src/app/              Écrans Next.js, proxy API et santé
+  src/components/       Chat, formulaire et liste des revues
+  src/lib/              Appels API et contrats frontend
   package.json          Dépendances frontend
   package-lock.json     Versions Node verrouillées
 scripts/
@@ -188,3 +192,27 @@ Le backend est déployé sur Railway depuis `backend/` avec le Dockerfile, un co
 - **Docker indisponible :** utiliser le mode local `npm run db:local`.
 
 Les fichiers d’étude, supports de formation, tests et CI ne font pas partie de cette distribution publique.
+
+## Frontend de discussions
+
+Après connexion, créer une discussion, envoyer des messages et reprendre un historique depuis la barre latérale. Le mode de démonstration simule les réponses localement. Les discussions sont conservées dans `sessionStorage`, par utilisateur, pendant la vie de l’onglet ; elles survivent au rechargement mais ne sont pas enregistrées en base.
+
+`NEXT_PUBLIC_CHAT_MODE=demo` active cette simulation. Pour activer les discussions réelles et la génération de revues, définissez `NEXT_PUBLIC_CHAT_MODE=api` dans `frontend/.env.local` et redémarrez Next.js (reconstruisez pour la production). Le frontend transmet le JWT au backend via son relais `/api/chats`.
+
+Après un échange dans une discussion, **Générer une revue de presse** ouvre le formulaire de sujet. Les revues enregistrées sont consultables depuis l’onglet **Revue de presse**, où elles peuvent être copiées avec leurs liens et leurs dates de publication.
+
+## API et sources
+
+L’architecture, les contrats API, les prompts et les mesures de performance sont détaillés dans la [documentation technique](docs/ARCHITECTURE_ET_PERFORMANCE.md).
+
+Le chat conserve le fil de la discussion et la sélection d’actualités chargée au premier échange. L’agent peut lancer une recherche WorldNewsAPI complémentaire si le contexte le demande. L’agent de revue utilise le sujet, les messages et un catalogue de sources validées. Le backend associe chaque référence au titre, à la date et au lien réellement présents dans le catalogue avant de sauvegarder la revue.
+
+| Route FastAPI | Rôle |
+|---|---|
+| `GET /chats` et `POST /chats` | Lister et créer les discussions du compte |
+| `GET /chats/{id}` | Relire une discussion |
+| `POST /chats/{id}/messages` | Envoyer un message et obtenir une réponse |
+| `POST /chats/{id}/reviews` | Générer une revue. Envoyer le sujet dans le champ `content` |
+| `GET /reviews` | Relire les revues enregistrées du compte |
+
+En cas d’erreur, `401` indique une session invalide, `404` une discussion inaccessible, `409` un état de discussion incompatible avec l’action, `422` une requête invalide, `502` un échec de génération pris en charge et `503` une indisponibilité de service. Les contrats sont visibles dans Swagger.

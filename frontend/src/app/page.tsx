@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { ChatWorkspace } from "@/components/chat-workspace";
 import { Brand } from "@/components/brand";
 import { useAuth } from "@/components/auth-provider";
 
@@ -33,22 +34,5 @@ export default function Home() {
     router.replace("/login");
   }
 
-  return (
-    <main className="workspace">
-      <header className="workspace-header">
-        <Brand />
-        <div className="account">
-          <span className="account-email">{user.email}</span>
-          <button className="secondary-button" onClick={logout}>Se déconnecter</button>
-        </div>
-      </header>
-      <section className="welcome-card">
-        <span className="welcome-icon" aria-hidden="true">✦</span>
-        <p className="eyebrow">VOTRE ESPACE NEWSFOUNDRY</p>
-        <h1>Bienvenue dans<br />votre atelier de presse.</h1>
-        <p>Votre connexion est établie. Les discussions et la création de revues de presse seront disponibles prochainement.</p>
-        <span className="connected-badge"><span aria-hidden="true" /> Connecté en tant que {user.email}</span>
-      </section>
-    </main>
-  );
+  return <ChatWorkspace key={user.id} user={user} onLogout={logout} />;
 }
