@@ -8,11 +8,9 @@ from pydantic import ValidationError
 from pydantic_ai.models.test import TestModel
 from sqlmodel import Session, select
 
-from src import llm
 from src.auth import ALGORITHM, AUDIENCE, ISSUER
 from src.config import Settings, get_settings
 from src.database import get_engine
-from src.main import app
 from src.models import User
 
 
@@ -22,6 +20,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("JWT_SECRET", "test-only-secret-not-for-production-123456789")
     get_settings.cache_clear()
     get_engine.cache_clear()
+    from src.main import app
+
     with TestClient(app) as client:
         yield client
     get_engine.cache_clear()
@@ -145,6 +145,8 @@ def login_headers(client, email):
 
 
 def test_chat_access_is_limited_to_its_owner(client, monkeypatch):
+    from src import llm
+
     with Session(get_engine()) as session:
         password_hash = bcrypt.hashpw(b"test", bcrypt.gensalt()).decode()
         session.add(User(email="bob@test.com", hashed_password=password_hash))
