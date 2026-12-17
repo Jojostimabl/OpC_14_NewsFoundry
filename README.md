@@ -191,7 +191,14 @@ Le backend est déployé sur Railway depuis `backend/` avec le Dockerfile, un co
 - **Dépendances absentes :** reprendre les commandes d’installation avec les fichiers de verrouillage.
 - **Docker indisponible :** utiliser le mode local `npm run db:local`.
 
-Les fichiers d’étude, supports de formation, tests et CI ne font pas partie de cette distribution publique.
+Les fichiers d’étude et les supports de formation restent locaux.
+
+## Intégration continue
+
+Le [workflow CI](.github/workflows/ci.yml) s’exécute sur les pull requests vers `main` et à chaque push sur `main`. Dans [Actions → CI](https://github.com/Jojostimabl/OpC_14_NewsFoundry/actions/workflows/ci.yml), **Run workflow** permet aussi de le lancer manuellement.
+
+- **Backend** : Ruff et pytest. Les tests utilisent une base SQLite temporaire et simulent les services d’actualités et d’IA.
+- **Frontend** : installation avec le lockfile npm, ESLint, vérification TypeScript et build Next.js.
 
 ## Frontend de discussions
 
