@@ -34,8 +34,7 @@ Thumbs.db
 **/CLAUDE.md
 /frontend/README.md
 .local/
-# Tests and CI are kept locally at the author's request
-.github/
+# Auxiliary tests and reports stay local
 **/tests/
 **/__tests__/
 **/test_*.py
@@ -45,6 +44,15 @@ Thumbs.db
 **/*.spec.*
 **/playwright-report/
 **/test-results/
+# Public checks run by GitHub Actions
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/ci.yml
+!/backend/tests/
+/backend/tests/*
+!/backend/tests/test_auth.py
+!/backend/tests/test_environment.py
 # Unused template images stay local
 /frontend/public/file.svg
 /frontend/public/globe.svg
