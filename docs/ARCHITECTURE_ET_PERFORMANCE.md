@@ -1,5 +1,7 @@
 # NewsFoundry — architecture, API et performance
 
+**Application déployée** [NewsFoundry en production](https://opc-14-newsfoundry.vercel.app/).
+
 ## Documentation technique
 
 ### Architecture et structure
