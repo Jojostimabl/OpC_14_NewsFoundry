@@ -1,8 +1,6 @@
 # NewsFoundry — architecture, API et performance
 
-Projet OpenClassrooms, option B. Mise à jour du 15 décembre 2026. Ce document s’appuie sur les fonctionnalités présentes dans le code local. Le [README](../README.md) contient les commandes d’installation, les variables d’environnement et les adresses de déploiement.
-
-## Étape 9 — Documentation technique
+## Documentation technique
 
 ### Architecture et structure
 
@@ -76,41 +74,61 @@ Une erreur FastAPI expose un champ `detail`. Les échecs WorldNewsAPI sont trait
 - Le parcours Chrome a validé en local la connexion, la création d’un chat, la génération d’une revue, la copie et la relecture.
 - Pour une génération réelle, configurer `LLM_MODEL`, `OPENROUTER_API_KEY` et `WORLD_NEWS_API_KEY` dans le backend et sélectionner `NEXT_PUBLIC_CHAT_MODE=api` côté frontend. La documentation Swagger locale est à l’adresse `http://127.0.0.1:8014/docs`.
 
-## Étape 10 — Mesures et améliorations
+## Améliorations de performances
 
-### Piste de performance mesurable
+### Recherche et architecture des agents
 
-**Optimisation appliquée.** Le fond de la connexion est servi en WebP sans perte. La ressource d’origine exportée de Figma portait l’extension PNG et contenait en réalité du JPEG. Les deux fichiers ont une définition de 4 096 × 2 341.
+Le chat classe implicitement les demandes par action. Il répond directement, exploite la sélection existante ou appelle l’outil de recherche. Il ne classe pas les articles par sujet avec une taxonomie dédiée. L’agent de revue intervient ensuite sur le catalogue du chat. Il sélectionne des identifiants de sources, puis le serveur rattache les dates et les liens d’origine. Ce contrôle protège la provenance des références de la revue. Les citations du chat sont produites en texte libre et leur correspondance avec le catalogue reste à vérifier côté serveur.
 
-| Mesure | Original Figma | WebP servi |
-|---|---:|---:|
-| Taille du fichier | 436 098 octets | 27 782 octets |
-| Objectif fixé avant l’essai | 218 049 octets maximum | Atteint |
-| Gain de transfert par chargement de la ressource | — | 408 316 octets, soit 93,6 % |
+**Trois tours avec les fournisseurs réels, le 18 décembre 2026.** Les mesures vont de l’entrée de la fonction de génération du chat à sa réponse complète. Le chat démarre vide.
 
-L’empreinte RGBA issue de FFmpeg est identique. Un rendu Chrome du fond avec le cadrage `cover` et l’opacité `0,2` donne un écart maximal de 1 sur 255. Cet écart concerne 16 pixels à 1 440 × 992 et 6 pixels à 375 × 812. La feuille de style conserve le cadrage d’origine.
+| Demande | Exécution observée | Temps |
+|---|---|---:|
+| Salutation sans demande d’actualité | 1 appel modèle et chargement initial de 8 articles. Aucun outil de recherche ciblée. Cette sélection n’était pas utile à la salutation. | 2,22 s |
+| Actualités françaises sur les pompes à chaleur | 2 appels modèle et 1 recherche ciblée. Sur 5 résultats, la réponse a retenu un article directement pertinent. Sa date et son lien correspondent à la source. | 4,77 s |
+| Recherche d’un terme fictif | 2 appels modèle et 1 recherche avec 0 résultat. Le chat signale l’absence de résultat et propose d’élargir. | 7,23 s |
 
-Le WebP servi par l’application est accessible dans le dépôt. La conversion de l’original a utilisé FFmpeg et `libwebp` avec `-lossless 1 -compression_level 6 -quality 100`. Le contrôle utilise `ffmpeg -i <image> -pix_fmt rgba -f hash -hash sha256 -` sur chaque fichier. [Ressource WebP](../frontend/public/newsfoundry/grid.webp)
+Le deuxième appel modèle reprend les résultats de l’outil pour produire la réponse. Sur ces deux tours, le fournisseur d’articles a répondu en 0,42 s et 0,53 s. Le temps restant comprend l’inférence, l’orchestration et les échanges réseau. Ces trois observations vérifient les branches attendues, avec un coût visible pour le premier tour et pour les recherches vides.
+
+**Qualité de la recherche.** La référence est la requête utilisée par l’application, en français avec sources françaises, sur 7 jours et jusqu’à 5 résultats triés par date décroissante. La pertinence ci-dessous est jugée manuellement sur les titres. Un titre indirectement lié peut contenir un passage utile et l’exhaustivité n’a pas été mesurée. Chaque ligne compare une requête à une variante.
+
+| Requête | Référence | Variante | Observation |
+|---|---|---|---|
+| Pompes à chaleur | 1 titre directement pertinent sur 5 | Recherche dans les titres, 2 sur 2 | Meilleure précision observée, avec moins de résultats et une sélection plus ancienne. |
+| Transition énergétique | 2 titres directement pertinents sur 5 | Recherche dans les titres, 5 sur 5 | Le sujet est central dans les cinq titres remontés. |
+| Agrivoltaïsme Normandie | 0 sur 1 | Fenêtre de 30 jours, 0 sur 5 | Élargir la période seule augmente le nombre de résultats et le bruit. |
+| Hydroélectricité Suisse | Aucun résultat | Retrait du filtre de pays, toujours 0 | L’Office fédéral suisse de l’énergie publiait pourtant le 14 décembre un point pertinent sur la force hydraulique. |
+| Terme fictif | Aucun résultat | — | Le cas vide fonctionne. |
+
+Le filtrage par titre et la syntaxe des mots-clés sont disponibles chez le fournisseur actuel. Le communiqué suisse illustre la couverture qu’une source institutionnelle ciblée pourrait ajouter. [WorldNewsAPI, Search News](https://worldnewsapi.com/docs/search-news/) · [Office fédéral de l’énergie suisse, communiqué du 14 décembre 2026](https://www.bfe.admin.ch/fr/newnsb/MBHlwJkqIjx3)
+
+**Choix proposé.** Garder les deux agents et un seul outil de recherche côté modèle. Charger la sélection au premier besoin d’actualité. Faire porter à l’outil les mots-clés, la période, la langue et le pays lorsque la demande le précise. Pour un sujet précis, privilégier les titres, puis autoriser au plus une relance par synonymes ou recherche dans le corps si les résultats sont insuffisants. Par exemple, essayer « force hydraulique » pour « hydroélectricité ». Si des lacunes géographiques persistent, tester une source institutionnelle par thème ou pays derrière le même outil. En revue, distinguer un communiqué d’un article de presse et conserver titre, date, lien et provenance. La revue continue à travailler sur les sources réunies dans le chat, ce qui conserve les choix éditoriaux et évite un nouvel appel de recherche à la génération.
+
+Pour comparer ces options, rejouer au moins 20 demandes annotées, couvrant salutations, actualité générale, sujets précis, zones étrangères, absence de résultat et panne. Relever les sources pertinentes parmi les 5 premières, les résultats vides à tort, la diversité des éditeurs, le nombre d’appels, le temps total et les liens vérifiés. Suivre séparément la part de résultats pertinents parmi les articles effectivement retournés et le nombre moyen de résultats pertinents, pour détecter les variantes qui gagnent en précision en réduisant trop la couverture.
 
 ### Benchmark du chat et des revues
 
-**Protocole.** FastAPI et les agents PydanticAI du projet tournent sous Windows avec Python 3.13.5, SQLite en mémoire et des fournisseurs simulés. Pour chaque longueur d’historique, le script chauffe le parcours une fois puis mesure 20 envois et 20 générations de revue. Chaque échantillon part d’un chat distinct, préparé hors chronométrage. La discussion courte charge la sélection initiale. Les discussions moyenne et longue traitent la même demande de recherche sur un chat qui possède déjà une sélection. Le p95 correspond au 19ᵉ résultat sur 20 après tri.
+**Protocole des revues.** Le 18 décembre 2026, 12 appels à la route FastAPI de création d’une revue ont été mesurés en local avec Python 3.13.5, SQLite en mémoire et le modèle réel `openai/gpt-6-luna` via OpenRouter. Trois répétitions par scénario, dans un ordre alterné. Les discussions et articles sont fictifs. L’agent reçoit le même sujet et les mêmes choix éditoriaux. Le temps inclut la génération via le fournisseur, le contrôle des sources et la sauvegarde. Les temps de navigation entre Vercel et Railway nécessitent une mesure en production.
 
-> Les temps couvrent le traitement local de la requête FastAPI, la persistance et l’orchestration PydanticAI. Les octets de chat correspondent aux messages sérialisés par PydanticAI et sont additionnés sur les appels d’un même tour. Les octets de revue correspondent à son prompt JSON. Les latences réseau, les tokens facturés et le coût OpenRouter nécessitent une campagne séparée avec les fournisseurs réels.
+| Scénario | Échanges / sources envoyées | Temps moyen | Médiane | Min. à max. | Tokens d’entrée |
+|---|---:|---:|---:|---:|---:|
+| Court | 2 / 8 | 4,01 s | 4,09 s | 3,10 à 4,84 s | 1 156 |
+| Moyen | 12 / 38 | 4,22 s | 3,19 s | 3,17 à 6,29 s | 5 407 |
+| Long | 30 / 108 | 3,71 s | 3,93 s | 3,27 à 3,95 s | 14 548 |
+| Même chat long, contexte réduit | 6 échanges récents, mémo / 16 | 3,36 s | 2,92 s | 2,76 à 4,40 s | 2 610 |
 
-| Historique avant l’envoi | Chat médiane / p95 | Revue médiane / p95 | Chat, octets médians | Revue, octets médians | Appels modèle chat / revue | Appels d’actualités par chat |
-|---|---:|---:|---:|---:|---:|---|
-| Court, 0 échanges | 16,20 / 19,63 ms | 17,48 / 19,17 ms | 3 816 | 2 612 | 1 / 1 | 1 `top-news` |
-| Moyen, 10 échanges | 23,92 / 26,07 ms | 17,49 / 33,56 ms | 31 849 | 8 691 | 2 / 1 | 1 `search-news` |
-| Long, 30 échanges | 32,53 / 34,86 ms | 18,75 / 20,87 ms | 82 209 | 18 111 | 2 / 1 | 1 `search-news` |
+Les 12 créations ont renvoyé un statut HTTP 201 et respecté les deux sources retenues et la source exclue dans ce scénario. Sur les neuf appels de référence, **le temps moyen est de 3,98 s**, avec un maximum de 6,29 s. C’est acceptable pour une action ponctuelle avec un indicateur d’attente, sous réserve d’une validation en production. L’objectif produit proposé est une médiane sous 5 s et un p95 sous 8 s, à mesurer sur un échantillon plus large. Avec trois répétitions, la longueur ne prédit pas la durée. L’écart mesuré le plus net concerne le volume d’entrée, multiplié par 12,6 du chat court au long.
 
-Les 120 requêtes mesurées ont renvoyé le statut attendu. Pour chaque revue, le test retrouve les deux URL attendues dans le catalogue. Les cas moyen et long font le même nombre d’appels, tandis que le volume de messages et le prompt de revue augmentent avec l’historique.
+Dans le chat, le modèle reçoit aussi l’historique PydanticAI, avec les anciens retours de recherche. Le benchmark local antérieur à fournisseurs simulés a mesuré **31 849 puis 82 209 octets sérialisés par tour** à 10 et 30 échanges, en additionnant les deux appels modèle. Les articles répétés dans des retours d’outils peuvent alourdir cet historique avant la déduplication du catalogue de revue. Les anciens échanges peuvent aussi noyer les préférences de l'utilisateur et prendre de la place dans le contexte du modèle. La déduplication actuelle utilise l’URL exacte. Des URL de suivi ou deux articles qui couvrent le même événement peuvent encore coexister.
 
-Pour reproduire le scénario, préparer un chat avec 0, 10 ou 30 paires de messages dans SQLite, simuler une sélection de 8 articles et une recherche de 5 résultats, puis mesurer les routes d’envoi et de création de revue avec `time.perf_counter()`. Les scénarios moyen et long appellent une fois `search_articles`. Vérifier les statuts et les deux URL attendues dans la réponse de chaque revue.
+### Piste de performance mesurable
 
-### Améliorations proposées
+**Réduire le contexte transmis.** Le prototype reprend les six derniers échanges, un mémo des choix éditoriaux renseigné pour l’essai et 16 sources présélectionnées. Sur le même chat long, le prompt JSON est passé de 55 792 à 9 213 octets et les tokens d’entrée de **14 548 à 2 610 (−82 %)**. Les trois revues ont gardé les deux sources demandées et exclu la source écartée. La réduction du délai moyen de 3,71 à 3,36 s reste indicative. Le mémo a été fourni par le protocole. Son extraction et sa mise à jour par l’application restent à évaluer.
 
-| Priorité | Situation observée | Mise en œuvre | Objectif de vérification |
-|---|---|---|---|
-| Réduire le contexte transmis | Entre 10 et 30 échanges, le volume sérialisé par tour passe de 31 849 à 82 209 octets. Le prompt de revue passe de 8 691 à 18 111 octets. | Garder les échanges récents, condenser les anciens en conservant les choix éditoriaux et garder le catalogue d’articles séparé. Rejouer les scénarios et des cas de préférences exprimées au début d’un chat. | Réduire d’au moins 30 % le volume du cas long, avec les mêmes références autorisées et sans perte des choix éditoriaux contrôlés. Relever les tokens réels lors d’un essai OpenRouter. |
-| Mutualiser la sélection initiale | Les 20 nouveaux chats du scénario court chargent chacun une sélection de même pays et langue. La sélection est ensuite réutilisée dans chaque chat. | Ajouter un cache de 15 minutes pour la sélection partagée, identifié par pays et langue. Chaque chat conserve son instantané daté. Ajouter un contrôle concurrent pour un cache froid. | Sur 20 ouvertures dans la même fenêtre, passer de 20 à 2 appels fournisseur au maximum. Vérifier la fraîcheur à l’expiration et le traitement d’une panne. |
+Pour le mettre en œuvre, conserver l’historique complet pour l’interface et constituer un contexte d’inférence à part. Maintenir les préférences explicites de Lina dans une synthèse courte, garder les échanges récents, puis présélectionner les sources par sujet, fraîcheur et géographie. Prioriser les sources retenues par Lina et conserver leurs identifiants. Normaliser prudemment les paramètres de suivi des URL et éviter de retenir plusieurs versions du même article. Valider sur des chats longs où une décision du début est corrigée plus tard, ainsi que sur des sources qui se ressemblent. Viser au moins 50 % de tokens d’entrée en moins et aucune perte des choix explicites sur les cas annotés.
+
+### Affichage progressif des réponses
+
+1. **FastAPI.** Ajouter un flux SSE à la route d’envoi authentifiée. PydanticAI fournit les événements via `run_stream_events()`. Relayer un état de recherche pendant l’outil, les fragments de la réponse finale, puis un événement de fin après validation et écriture de l’historique. En cas d’échec après l’ouverture du flux, envoyer un événement d’erreur. Conserver le contrôle de propriété et le contrôle de modification concurrente du chat.
+2. **Next.js.** Le proxy transmet `response.body` et le type `text/event-stream` au lieu de lire et reconstruire le JSON. Le navigateur envoie son POST avec `fetch`, décode le flux, reconstitue les événements répartis sur plusieurs fragments réseau et ajoute le texte à la bulle au fur et à mesure. La bulle devient persistée à la confirmation de fin. Si le réseau se coupe, recharger l’état sauvegardé avant de proposer un nouvel envoi.
+3. **Mesure.** Comparer le délai jusqu’au premier texte visible et le délai jusqu’au dernier fragment sur les mêmes questions, avec et sans outil, depuis l’application déployée. Un état « recherche d’articles » informe pendant l’attente avant le premier texte. Le streaming vise le délai perçu. La réduction de l’historique et du nombre d’appels vise le délai total et le volume de données transmis. [PydanticAI, événements de streaming](https://pydantic.dev/docs/ai/core-concepts/agent/) · [FastAPI, StreamingResponse](https://fastapi.tiangolo.com/advanced/custom-response/#streamingresponse) · [Next.js, Route Handlers](https://nextjs.org/docs/app/api-reference/file-conventions/route)
